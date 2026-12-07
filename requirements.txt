@@ -3,7 +3,7 @@ Flask-Login==0.6.3
 Flask-Migrate==4.1.0
 Flask-SQLAlchemy==3.1.1
 Flask-WTF==1.2.2
-SQLAlchemy==2.0.41
+SQLAlchemy==2.1.9
 Jinja2==3.1.6
 Werkzeug==3.1.9
 gunicorn==27.0.1

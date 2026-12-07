@@ -1,4 +1,12 @@
-# Primus
+# Primus Stellar Monitor
+
+> **Derivative of [`Optimus-Primex/Primus`](https://github.com/Optimus-Primex/Primus)** (MIT License, original authors `@Primex-hub`, `@Primex-Tech`, and contributors — see [LICENSE](LICENSE)).
+
+### Derivative Enhancements (`primus-stellar-monitor`)
+- **Soroban Contract Event Topic Filtering (`topic_filter`):** Added `match_event_topics()`, `filter_events_by_topic()`, and validated `topic_filter` support (up to 4 positional Soroban topics with `"*"` wildcard matching) in `primus/services/check_types/stellar/soroban_contract.py`.
+- **Registry Publish Exponential Backoff & Attempt Tracking (`publish_with_retry`):** Added `compute_backoff_delay()`, `PublishAttemptRecord`, and `RegistryPublisher.publish_with_retry()` in `primus/services/registry.py` to retry transient Soroban RPC submission failures while preserving attempt telemetry.
+
+---
 
 [![CI](https://github.com/Optimus-Primex/Primus/actions/workflows/ci.yml/badge.svg)](https://github.com/Optimus-Primex/Primus/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)

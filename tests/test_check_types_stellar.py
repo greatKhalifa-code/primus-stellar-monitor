@@ -193,6 +193,45 @@ def test_soroban_contract_expect_events_fails_when_empty(monkeypatch):
     assert "no events" in result.error.lower()
 
 
+def test_soroban_contract_topic_filter(monkeypatch):
+    def _fake(url, method, params=None, **kwargs):
+        if method == "getLatestLedger":
+            return {"sequence": 5000}, None, 5.0
+        return {
+            "events": [
+                {"id": "1", "topic": ["transfer", "GABC"]},
+                {"id": "2", "topic": ["mint", "GXYZ"]},
+            ],
+            "latestLedger": 5000,
+        }, None, 5.0
+
+    monkeypatch.setattr(JSON_RPC, _fake)
+    monitor = make_monitor(
+        type="soroban-contract",
+        type_config={
+            "contract_id": CONTRACT_ID,
+            "expect_events": True,
+            "topic_filter": ["transfer", "*"],
+        },
+    )
+    result = get_check_type("soroban-contract").run(monitor, allow_private=True)
+    assert result.success
+    assert result.detail["events_found"] == 2
+    assert result.detail["matched_events"] == 1
+
+    miss_monitor = make_monitor(
+        type="soroban-contract",
+        type_config={
+            "contract_id": CONTRACT_ID,
+            "expect_events": True,
+            "topic_filter": ["burn"],
+        },
+    )
+    miss = get_check_type("soroban-contract").run(miss_monitor, allow_private=True)
+    assert not miss.success
+    assert miss.detail["matched_events"] == 0
+
+
 # -- Account / asset --------------------------------------------------------
 def test_account_success(monkeypatch):
     data = {

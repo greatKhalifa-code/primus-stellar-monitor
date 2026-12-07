@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import os
 import re
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -113,6 +115,25 @@ class PublishResult:
     tx_hash: str
     status: str = "PENDING"
     ledger: int | None = None
+
+
+@dataclass(frozen=True)
+class PublishAttemptRecord:
+    """Structured record of a single registry publish attempt."""
+
+    attempt: int
+    success: bool
+    tx_hash: str | None = None
+    error: str | None = None
+    backoff_seconds: float = 0.0
+
+
+def compute_backoff_delay(attempt: int, base_delay: float = 0.5, max_delay: float = 10.0) -> float:
+    """Compute bounded exponential backoff delay (seconds) for 1-based ``attempt``."""
+    if base_delay <= 0 or max_delay <= 0:
+        return 0.0
+    exponent = max(0, int(attempt) - 1)
+    return min(float(max_delay), float(base_delay) * (2**exponent))
 
 
 def _clean(value: Any) -> str:
@@ -241,6 +262,7 @@ class RegistryPublisher:
                 "PRIMUS_REGISTRY_SECRET_KEY is not a valid Stellar secret key"
             ) from None
         self._client = client or SorobanServer(settings.rpc_url)
+        self.last_attempts: list[PublishAttemptRecord] = []
 
     @classmethod
     def from_config(
@@ -355,6 +377,72 @@ class RegistryPublisher:
         """Convenience wrapper returning only the transaction hash."""
 
         return self.publish(monitor, check, payload=payload, wait=wait).tx_hash
+
+    def publish_with_retry(
+        self,
+        monitor: Monitor | None = None,
+        check: Check | None = None,
+        *,
+        payload: ReportPayload | None = None,
+        wait: bool = False,
+        max_attempts: int = 3,
+        base_delay: float = 0.5,
+        max_delay: float = 10.0,
+        sleep_fn: Callable[[float], None] = time.sleep,
+    ) -> tuple[PublishResult, list[PublishAttemptRecord]]:
+        """Publish monitor status with exponential backoff retries on submission errors."""
+        if max_attempts < 1:
+            raise RegistryValidationError("max_attempts must be at least 1")
+
+        attempts: list[PublishAttemptRecord] = []
+        for attempt in range(1, max_attempts + 1):
+            try:
+                result = self.publish(monitor, check, payload=payload, wait=wait)
+                attempts.append(
+                    PublishAttemptRecord(
+                        attempt=attempt,
+                        success=True,
+                        tx_hash=result.tx_hash,
+                        error=None,
+                        backoff_seconds=0.0,
+                    )
+                )
+                self.last_attempts = list(attempts)
+                return result, attempts
+            except RegistrySubmissionError as exc:
+                delay = (
+                    compute_backoff_delay(attempt, base_delay, max_delay)
+                    if attempt < max_attempts
+                    else 0.0
+                )
+                attempts.append(
+                    PublishAttemptRecord(
+                        attempt=attempt,
+                        success=False,
+                        tx_hash=None,
+                        error=str(exc),
+                        backoff_seconds=delay,
+                    )
+                )
+                if attempt >= max_attempts:
+                    self.last_attempts = list(attempts)
+                    raise
+                if delay > 0:
+                    sleep_fn(delay)
+            except RegistryError as exc:
+                attempts.append(
+                    PublishAttemptRecord(
+                        attempt=attempt,
+                        success=False,
+                        tx_hash=None,
+                        error=str(exc),
+                        backoff_seconds=0.0,
+                    )
+                )
+                self.last_attempts = list(attempts)
+                raise
+
+        raise RegistrySubmissionError("registry submission failed without attempts")
 
 
 def publish_monitor_status(

@@ -289,3 +289,31 @@ def test_cli_publish_status_unknown_monitor(app, db):
 
     assert result.exit_code != 0
     assert "not found" in result.output.lower()
+
+
+def test_publish_with_retry_recovers_after_transient_error():
+    signer = Keypair.random()
+    client = FakeClient(signer.public_key)
+    publisher = make_publisher(client, signer.secret)
+    delays = []
+    calls = {"count": 0}
+
+    def flaky_publish(*args, **kwargs):
+        calls["count"] += 1
+        if calls["count"] < 3:
+            raise RegistrySubmissionError("transient rpc timeout")
+        return PublishResult(tx_hash=TX_HASH, status="PENDING")
+
+    publisher.publish = flaky_publish
+    result, attempts = publisher.publish_with_retry(
+        payload=ReportPayload("7", True, 12),
+        max_attempts=3,
+        base_delay=0.25,
+        max_delay=2.0,
+        sleep_fn=delays.append,
+    )
+    assert result.tx_hash == TX_HASH
+    assert len(attempts) == 3
+    assert [a.success for a in attempts] == [False, False, True]
+    assert delays == [0.25, 0.5]
+    assert publisher.last_attempts == attempts

@@ -18,7 +18,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-postgres = ["psycopg[binary]>=3.2"]
+postgres = ["psycopg[binary]>=3.3.9"]
 stellar = ["stellar-sdk==17.0.1"]
 
 [project.urls]
